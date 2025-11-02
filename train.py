@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import gc
-import multiprocessing
 import random
 from typing import Tuple
 import numpy as np
@@ -11,14 +10,6 @@ from datetime import datetime
 from pathlib import Path
 from poke_env.ps_client.account_configuration import AccountConfiguration
 from tabulate import tabulate
-
-# Set multiprocessing start method to 'spawn' to avoid file descriptor issues
-# with forkserver (default in Python 3.13)
-try:
-    multiprocessing.set_start_method("spawn")
-except RuntimeError:
-    # Already set, ignore
-    pass
 
 from poke_env.battle.abstract_battle import AbstractBattle
 from poke_env.environment.single_agent_wrapper import SingleAgentWrapper
@@ -63,7 +54,7 @@ def create_model(parallel: bool = False) -> Tuple[MaskablePPO, SubprocVecEnv]:
         return PokemonEnv.create_single_agent_env()
 
     if parallel:
-        vec_env = SubprocVecEnv([make_env for _ in range(4)])
+        vec_env = SubprocVecEnv([make_env for _ in range(10)])
     else:
         vec_env = DummyVecEnv([make_env])
 
