@@ -1,11 +1,13 @@
 import numpy as np
 from typing import Dict, List
 
-from poke_env.battle import Pokemon, PokemonType
+from poke_env.battle import Battle, Field, Move, Pokemon, PokemonType
 from poke_env.battle.pokemon_type import ALL_TYPES, STANDARD_TYPES
 from poke_env.data import GenData
 
 MAX_TEAM_SIZE = 6
+HAZARD_REMOVERS = ("rapidspin", "defog", "mortalspin", "tidyup")
+ITEM_REMOVERS = ("knockoff", "thief", "covet", "corrosivegas", "trick", "switcheroo")
 
 
 def type_one_hot(
@@ -84,3 +86,32 @@ def pad_to_length(array: np.ndarray, length: int = MAX_TEAM_SIZE) -> np.ndarray:
     elif len(array) > length:
         return array[:length]
     return array
+
+
+def get_move_priority(move: Move, battle: Battle) -> int:
+    """
+    Returns the priority of a move, normalized to [0, 1].
+    -7 to 5 -> 0 to 1
+    :param move: The move to get the priority of.
+    :return: The priority of the move, normalized to [0, 1].
+    """
+    if (
+        move.id == "grassyglide"
+        and battle.fields.get(Field.GRASSY_TERRAIN, None) is not None
+    ):
+        return 1.0 / 12.0
+    return (move.priority + 7) / 12.0
+
+
+def is_hazard_remover(move: Move) -> bool:
+    """
+    Returns True if the move is a hazard remover.
+    """
+    return move.id in HAZARD_REMOVERS
+
+
+def is_item_remover(move: Move) -> bool:
+    """
+    Returns True if the move is an item remover.
+    """
+    return move.id in ITEM_REMOVERS

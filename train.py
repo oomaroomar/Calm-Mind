@@ -1,9 +1,7 @@
 import argparse
 import asyncio
 import gc
-import random
 from typing import Tuple
-import numpy as np
 import json
 import os.path as osp
 from datetime import datetime
@@ -11,24 +9,17 @@ from pathlib import Path
 from poke_env.ps_client.account_configuration import AccountConfiguration
 from tabulate import tabulate
 
-from poke_env.battle.abstract_battle import AbstractBattle
-from poke_env.environment.single_agent_wrapper import SingleAgentWrapper
 from poke_env.player.baselines import (
     MaxBasePowerPlayer,
     RandomPlayer,
     SimpleHeuristicsPlayer,
 )
 from poke_env.player import cross_evaluate
-from poke_env.player.player import Player
-from sb3_contrib.common.wrappers import ActionMasker
 from sb3_contrib.ppo_mask import MaskablePPO
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
-from encoder import Encoder
 from environment import PokemonEnv
-from environment.utils import action_masker
 from player import ModelPlayer
 from teams import TEAMS
-from resource_monitor import ResourceMonitor
 
 
 ### Parameters
@@ -215,8 +206,6 @@ async def train_selfplay(
     :param env_reset_interval: Number of iterations before resetting environments to free memory
     """
     # Initialize resource monitor
-    resource_monitor = ResourceMonitor(log_interval=monitor_interval)
-    resource_monitor.start()
 
     try:
         # initial opponent: a simple random player or a saved baseline
@@ -294,22 +283,6 @@ async def train_selfplay(
                 vec_env.close()
         except Exception as e:
             print(f"Warning: Error closing vec_env: {e}")
-
-        # Stop resource monitoring and print summary
-        resource_monitor.stop()
-        summary = resource_monitor.get_summary()
-        print("\n=== Resource Usage Summary ===")
-        print(
-            f"CPU - Mean: {summary['cpu']['mean']:.1f}%, Max: {summary['cpu']['max']:.1f}%, Min: {summary['cpu']['min']:.1f}%"
-        )
-        print(
-            f"Memory - Mean: {summary['memory']['mean']:.1f}%, Max: {summary['memory']['max']:.1f}%, Min: {summary['memory']['min']:.1f}%"
-        )
-        if "gpu" in summary:
-            print(
-                f"GPU - Mean: {summary['gpu']['mean']:.1f}%, Max: {summary['gpu']['max']:.1f}%, Min: {summary['gpu']['min']:.1f}%"
-            )
-        print("==============================")
 
 
 if __name__ == "__main__":

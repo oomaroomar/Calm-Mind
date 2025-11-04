@@ -3,22 +3,9 @@ import numpy as np
 from numpy.typing import NDArray
 from poke_env.battle import Weather
 from poke_env.battle.battle import Battle
-from poke_env.battle.field import Field
-from poke_env.battle.side_condition import SideCondition
+from poke_env.battle.field import TERRAINS, Field
+from poke_env.battle.side_condition import HAZARDS, SideCondition
 
-TERRAINS = (
-    Field.GRASSY_TERRAIN,  # Only one we use
-    # Field.ELECTRIC_TERRAIN,
-    # Field.MISTY_TERRAIN,
-    # Field.PSYCHIC_TERRAIN,
-)
-
-HAZARDS = (
-    SideCondition.STEALTH_ROCK,  # Only one we use
-    # SideCondition.SPIKES,
-    # SideCondition.TOXIC_SPIKES,
-    SideCondition.STICKY_WEB,
-)
 
 WEATHERS = (
     Weather.SUNNYDAY,

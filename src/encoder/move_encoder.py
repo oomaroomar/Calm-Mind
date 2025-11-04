@@ -3,12 +3,20 @@ from typing import Union
 
 import numpy as np
 from numpy.typing import NDArray
-from poke_env.battle import Battle, Pokemon
+from poke_env.battle import Battle, Pokemon, SideCondition
 from poke_env.battle.pokemon_type import STANDARD_TYPES
+from poke_env.battle.side_condition import SCREENS, HAZARDS
 from poke_env.battle.stat import MOVABLE_STATS
+from poke_env.calc import calculate_damage
 from poke_env.data import GenData
 
-from encoder.utils import pad_to_length, MAX_TEAM_SIZE
+from encoder.utils import (
+    get_move_priority,
+    is_hazard_remover,
+    is_item_remover,
+    pad_to_length,
+    MAX_TEAM_SIZE,
+)
 from poke_env.battle.effect import Effect
 from poke_env.battle.status import STATUS_STRINGS, STATUSES, Status
 from poke_env.battle.move_category import MoveCategory
@@ -20,34 +28,18 @@ MOVE_CATEGORIES = (
     MoveCategory.STATUS,
 )
 
+SIDE_CONDITIONS = HAZARDS + SCREENS + (SideCondition.TAILWIND)
+
 VOLATILE_STATUSES = (Effect.CONFUSION,)
 
-BASE_FEATURES = ("BASE_POWER", "ACCURACY", "TARGET", "CURRENT_PP", "0_PP")
-STAB_FEATURES = ("STAB_ORIGINAL", "STAB_TERA")
+BASE_FEATURES = ("ACCURACY", "TARGET")
 
-# Curated sets for effects not cleanly tagged in Showdown data
-HAZARD_REMOVERS = ("rapidspin", "defog", "mortalspin", "tidyup")
-ITEM_REMOVERS = ("knockoff", "thief", "covet", "corrosivegas", "trick", "switcheroo")
-
-HAZARD_REMOVERS_SET = frozenset(HAZARD_REMOVERS)
-ITEM_REMOVERS_SET = frozenset(ITEM_REMOVERS)
-
-SPECIAL_CASES: list[Union[str, frozenset[str]]] = [
-    ITEM_REMOVERS_SET,
-    HAZARD_REMOVERS_SET,
-    "stealthrock",
-    "ruination",
-    "wish",
-    "painsplit",
-    "grassyglide",
-]
 
 MAX_BASE_POWER = 130
 
-CORE_FEATURES_DIM = (
-    len(BASE_FEATURES) + len(MOVE_CATEGORIES) + MAX_TEAM_SIZE + len(STAB_FEATURES)
-)
-SPECIAL_CASES_DIM = len(SPECIAL_CASES)
+MOVE_DAMAGE_DIM = MAX_TEAM_SIZE * 2
+
+CORE_FEATURES_DIM = len(BASE_FEATURES) + len(MOVE_CATEGORIES) + MOVE_DAMAGE_DIM
 SECONDARY_EFFECTS_DIM = len(MOVABLE_STATS) * 2 + 6
 ENCODED_MOVE_DIM = (
     CORE_FEATURES_DIM
@@ -55,7 +47,6 @@ ENCODED_MOVE_DIM = (
     + len(VOLATILE_STATUSES)
     + 1  # protect counter
     + SECONDARY_EFFECTS_DIM
-    + SPECIAL_CASES_DIM
 )
 
 
@@ -135,21 +126,14 @@ class MoveEncoder:
         )
 
     @staticmethod
-    def _encode_stab(move: Move, pkmn: Pokemon) -> NDArray[np.float32]:
+    def _encode_priority(move: Move, battle: Battle) -> NDArray[np.float32]:
         """
-        Encodes whether the move gains STAB from the pokemon's original or tera type.
+        Encodes the priority of a move.
 
         :param move: The move to encode.
-        :param pkmn: The pokemon to encode.
-        :return: A numpy array of shape (len(STAB_FEATURES),) containing the encoded features.
+        :return: A numpy array of shape (1,) containing the encoded features.
         """
-        return np.array(
-            [
-                1.0 if move.type in pkmn.original_types else 0.0,
-                1.0 if move.type == pkmn.tera_type else 0.0,
-            ],
-            dtype=np.float32,
-        )
+        return np.array([get_move_priority(move, battle)], dtype=np.float32)
 
     # +1's come from: base power, accuracy, target
     @staticmethod
@@ -158,23 +142,17 @@ class MoveEncoder:
     ) -> NDArray[np.float32]:
         """
         Encodes the base features of a move:
-        base power (1 dim), accuracy (1 dim), current pp (1 dim), 0 pp (1 dim), category (3 dim), target (1 dim), type (19*2 dim)
+        accuracy (1 dim), target (1 dim), move damage (2*MAX_TEAM_SIZE dim), category (3 dim)
 
         :param move: The move to encode.
         :return: A numpy array of shape (CORE_FEATURES_DIM) containing the encoded features.
         """
         return np.array(
             [
-                move.base_power / MAX_BASE_POWER,
                 move.accuracy,
-                move.current_pp / move.max_pp,
-                0.0 if move.current_pp == 0 else 1.0,
                 0.0 if move.target == "self" else 1.0,
+                *MoveEncoder._encode_move_damage(move, pkmn, battle),
                 *MoveEncoder._encode_category(move),
-                *MoveEncoder._encode_type_multipliers(move, battle),
-                *MoveEncoder._encode_stab(move, pkmn),
-                # *type_one_hot([move.type]),
-                # *type_effectiveness([move.type]),
             ],
             dtype=np.float32,
         )
@@ -196,27 +174,6 @@ class MoveEncoder:
         )
 
     @staticmethod
-    def _encode_type_multipliers(move: Move, battle: Battle) -> NDArray[np.float32]:
-        """
-        Encodes the type multipliers of a move vs each enemy pokemon.
-
-        :param move: The move to encode.
-        :return: a numpy array of shape (MAX_TEAM_SIZE,) containing the encoded features.
-        """
-
-        type_multipliers = np.array(
-            [
-                move.type.damage_multiplier(
-                    foe.type_1, foe.type_2, type_chart=GenData.from_gen(9).type_chart
-                )
-                / 4.0  # Normalize to [0, 1]
-                for foe in battle.opponent_team.values()
-            ],
-            dtype=np.float32,
-        )
-        return pad_to_length(type_multipliers)
-
-    @staticmethod
     def _encode_foe_stat_change(move: Move) -> NDArray[np.float32]:
         """
         Encodes the foe stat change of a move.
@@ -230,29 +187,6 @@ class MoveEncoder:
                 dtype=np.float32,
             )
             / 2.0
-        )
-
-    @staticmethod
-    def _encode_special_cases(move: Move) -> NDArray[np.float32]:
-        """
-        Encodes special cases of a move.
-
-        :param move: The move to encode.
-        :return: A numpy array of shape (SPECIAL_CASES_DIM,) containing the encoded features.
-        """
-        return np.array(
-            [
-                (
-                    1.0
-                    if (
-                        (isinstance(case, str) and move.id == case)
-                        or (not isinstance(case, str) and move.id in case)
-                    )
-                    else 0.0
-                )
-                for case in SPECIAL_CASES
-            ],
-            dtype=np.float32,
         )
 
     @staticmethod
@@ -280,6 +214,49 @@ class MoveEncoder:
             dtype=np.float32,
         )
 
+    @staticmethod
+    def _encode_item_remover(move: Move) -> NDArray[np.float32]:
+        """
+        Encodes if the move is an item remover.
+
+        :param move: The move to encode.
+        :return: A numpy array of shape (1,) containing the encoded features.
+        """
+        return np.array([1.0 if is_item_remover(move) else 0.0], dtype=np.float32)
+
+    def _encode_hazard_remover(move: Move) -> NDArray[np.float32]:
+        """
+        Encodes if the move is a hazard remover.
+
+        :param move: The move to encode.
+        :return: A numpy array of shape (1,) containing the encoded features.
+        """
+        return np.array([1.0 if is_hazard_remover(move) else 0.0], dtype=np.float32)
+
+    @staticmethod
+    def _encode_move_damage(
+        move: Move, pkmn: Pokemon, battle: Battle
+    ) -> NDArray[np.float32]:
+        """
+        Encodes the damage of a move.
+
+        :param move: The move to encode.
+        :param pkmn: The pokemon to encode.
+        :param battle: The battle to encode.
+        :return: A numpy array of shape (MOVE_DAMAGE_DIM,) containing the encoded features.
+        """
+        opponent_team = list(battle.opponent_team.values())
+        result = np.empty(MOVE_DAMAGE_DIM, dtype=np.float32)
+
+        for i, foe in enumerate(opponent_team):
+            min_dmg, max_dmg = calculate_damage(
+                pkmn.identifier("p1"), foe.identifier("p2"), move, battle
+            )
+            result[i * 2] = min_dmg
+            result[i * 2 + 1] = max_dmg
+
+        return result
+
     @classmethod
     def encode_move(
         cls, move: Move, pkmn: Pokemon, battle: Battle
@@ -297,6 +274,5 @@ class MoveEncoder:
                 cls._volatile_status_prob(move),
                 cls._protect_counter_encoder(move),
                 cls._encode_secondary_effects(move),
-                cls._encode_special_cases(move),
             ]
         )

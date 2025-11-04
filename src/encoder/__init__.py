@@ -5,6 +5,7 @@ from poke_env.battle import AbstractBattle, Battle
 
 from encoder.field_encoder import FieldEncoder
 from encoder.pokemon_encoder import PokemonEncoder
+from encoder.utils import pad_to_length
 
 
 class Encoder:
@@ -42,6 +43,7 @@ class Encoder:
         Encodes the active pokemon of the player.
 
         :param battle: The battle to encode.
+        :param opponent: Whether to encode the opponent's active pokemon.
         :return: A numpy array of shape (6,) containing the encoded features.
         """
         assert isinstance(battle, Battle)
@@ -49,10 +51,7 @@ class Encoder:
             battle.team.values() if not opponent else battle.opponent_team.values()
         )
         enc = np.array([1 if pkmn.active else 0 for pkmn in pokemon], dtype=np.float32)
-        if len(enc) < 6:
-            enc = np.concatenate([enc, np.zeros(6 - len(enc), dtype=np.float32)])
-        elif len(enc) > 6:
-            enc = enc[:6]
+        enc = pad_to_length(enc, 6)
         return enc
 
     @staticmethod
@@ -68,11 +67,7 @@ class Encoder:
             PokemonEncoder.my_pokemon_encoder(pkmn, battle)
             for pkmn in battle.team.values()
         ]
-        # Pad to exactly 6 team members
-        if len(encs) < 6:
-            encs.extend([PokemonEncoder.zeros_my_features()] * (6 - len(encs)))
-        elif len(encs) > 6:
-            encs = encs[:6]
+        encs = pad_to_length(encs, 6)
         return np.concatenate(
             encs
             + [np.array([1.0 if battle.used_tera else 0.0], dtype=np.float32)]
@@ -92,11 +87,7 @@ class Encoder:
             PokemonEncoder.opponent_pokemon_encoder(pkmn)
             for pkmn in battle.opponent_team.values()
         ]
-        # Pad to exactly 6 team members
-        if len(encs) < 6:
-            encs.extend([PokemonEncoder.zeros_opponent_features()] * (6 - len(encs)))
-        elif len(encs) > 6:
-            encs = encs[:6]
+        encs = pad_to_length(encs, 6)
         return np.concatenate(
             encs
             + [np.array([1.0 if battle.opponent_used_tera else 0.0], dtype=np.float32)]

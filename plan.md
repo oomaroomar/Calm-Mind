@@ -1,2 +1,2 @@
-[] Replace type chart effectiveness vectors with type multiplier vs each enemy pokemon
-[] 
+[] Replace most of move encoding with poke-env calc
+[] Encode items
