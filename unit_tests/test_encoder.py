@@ -1,6 +1,7 @@
 import numpy as np
 from unittest.mock import MagicMock
 from encoder import Encoder
+from encoder.utils import MAX_TEAM_SIZE
 from teams import TEAMS
 from poke_env.battle import Battle, Pokemon
 from poke_env.battle.stat import MOVABLE_STATS, STATS
@@ -11,7 +12,6 @@ from encoder.move_encoder import (
     ENCODED_MOVE_DIM,
     MOVE_CATEGORIES,
     SECONDARY_EFFECTS_DIM,
-    SPECIAL_CASES_DIM,
     VOLATILE_STATUSES,
     MoveEncoder,
 )
@@ -45,14 +45,6 @@ def test_encode_category_dim():
     assert MoveEncoder._encode_category(move).shape == (len(MOVE_CATEGORIES),)
 
 
-def test_encode_core_features():
-    battle, active_mon = create_battle()
-    move = list(active_mon.moves.values())[1]
-    assert MoveEncoder._encode_core_features(move, active_mon, battle).shape == (
-        CORE_FEATURES_DIM,
-    )
-
-
 def test_encode_self_stat_change_dim():
     battle, active_mon = create_battle()
     move = list(active_mon.moves.values())[1]
@@ -71,10 +63,12 @@ def test_encode_secondary_effects_dim():
     assert MoveEncoder._encode_secondary_effects(move).shape == (SECONDARY_EFFECTS_DIM,)
 
 
-def test_encode_special_cases_dim():
+def test_encode_damage_dim():
     battle, active_mon = create_battle()
     move = list(active_mon.moves.values())[1]
-    assert MoveEncoder._encode_special_cases(move).shape == (SPECIAL_CASES_DIM,)
+    assert MoveEncoder._encode_move_damage(move, active_mon, battle).shape == (
+        MAX_TEAM_SIZE * 2,
+    )
 
 
 def test_encode_move_dim():

@@ -1,6 +1,6 @@
 TEAMS = [
     """
-Araquanid @ Custap Berry  
+BOB (Araquanid) @ Custap Berry  
 Ability: Water Bubble  
 Tera Type: Ghost  
 EVs: 252 HP / 40 Def / 216 SpA  
